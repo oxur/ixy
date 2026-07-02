@@ -8,10 +8,12 @@
 //!
 //! The model is designed against the arc01 discovery synthesis
 //! (`docs/design-v0.1.0/arc01-discovery/corpus-map.md`). Alongside the record
-//! types it carries the **Code normalizer** ([`normalize_code_record`]) — a pure
-//! function from a raw Claude Code JSONL record to a [`NormalizedMessage`] or a
-//! classified [`CodeSidecar`]. The Desktop normalizer and persistence live in
-//! later slices.
+//! types it carries both source normalizers: the **Code normalizer**
+//! ([`normalize_code_record`]) — a raw Claude Code JSONL record → a
+//! [`NormalizedMessage`] or a classified [`CodeSidecar`] — and the **Desktop
+//! normalizer** ([`normalize_desktop_conversation`]) — a Claude Desktop export
+//! conversation → its [`NormalizedMessage`]s. Both feed one model; persistence
+//! and merge live in later slices.
 //!
 //! # The model
 //!
@@ -48,6 +50,8 @@
 
 mod block;
 mod code;
+mod content;
+mod desktop;
 mod error;
 mod ids;
 mod message;
@@ -60,6 +64,7 @@ pub use block::Block;
 pub use code::{
     CodeContext, CodeOutcome, CodeSidecar, collect_compaction_bridges, normalize_code_record,
 };
+pub use desktop::{SENTINEL_ROOT, normalize_desktop_conversation};
 pub use error::NormalizeError;
 pub use ids::{AccountId, BranchId, IdError, Locator, MachineId, MessageId, ModelId, SessionId};
 pub use message::NormalizedMessage;
