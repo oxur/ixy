@@ -32,8 +32,9 @@ runs cargo gates → `reproduced`. Synthetic fixtures only._
 
 ## Closure
 
-Closed at commit <pending operator gate> on 2026-07-01. Verified by: CDC + operator/CI (pending).
+**Closed 2026-07-01.** Verified by: CDC (`cdc-verification.md`, structure/logic reproduced —
+re-home traced correct) + operator cargo run (build ✓, test ✓ 22 unit + 2 doctest, clippy
+pedantic -D warnings ✓, fmt --check ✓).
 Rows: 8. Done: 8. Deferred: 0. No-op: 0.
-Evidence strength: all rows `attested` (CC) — awaiting CDC (structure/logic) +
-operator/CI cargo gates (`build`/`test` 22 unit + 2 doctest/`clippy -D warnings`
-pedantic/`fmt --check`, all exit 0 locally) → `reproduced`.
+Evidence strength: **all 8 rows reproduced** (CDC structure/logic + operator cargo gates).
+**slice03 CLOSED; B-3 → done.**

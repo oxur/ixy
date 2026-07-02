@@ -25,7 +25,7 @@ bedrock so normalization is never lossy.
 | **slice01 — record model** | `NormalizedMessage` + `Block` (text/thinking/tool_use/tool_result/meta) + `Role` + `Provenance` (sparse) + `Thread` types in `ixy-core`; invariants + tests. | 02–05 | secret/PII redaction in `Debug` (API-18); `#[non_exhaustive]` on the block/role enums |
 | **slice02 — Code normalizer (+ time-model revision)** | **First:** revise the record time model — replace the single `timestamp` with two flat fields `created`/`updated`, each a **`jiff` UTC instant** (parsed; Code sets `updated = created`). **Then:** Code JSONL record → `NormalizedMessage`; disposition all 13 types (message vs metadata vs drop); threading (`uuid`/`parentUuid` + `logicalParentUuid`). | slice03, slice04, arc03 | which sidecar types become metadata vs dropped |
 | **slice03 — message classification** *(inserted, v1.6)* | Add `MessageKind {Authored, Context, Event}` to `NormalizedMessage`; reclassify the Code normalizer (`user`/`assistant`→Authored, `attachment`→Context, `system`→Event) + **re-home** the `compact_boundary` `logicalParentUuid` bridge onto the post-compaction message. | slice04–06, arc03 | Event retention (drop pure telemetry vs keep as metadata?); how threading crosses a re-homed/eventized boundary |
-| **slice04 — Desktop normalizer** *(was slice03)* | Desktop conversation/message → `NormalizedMessage` (kinded: authored turns + `attachment`→Context); `sender`→role, content-array→blocks, **sentinel-root** detection, tree/branch handling; `with_updated` for `updated_at`. | slice05, arc03 | **canonical reading path** for branch trees (latest-leaf? keep all?) |
+| **slice04 — Desktop normalizer** *(was slice03)* | Desktop conversation/message → `NormalizedMessage` (kinded: authored turns + `attachment`→Context); `sender`→role, content-array→blocks, **sentinel-root** detection, tree/branch handling; `with_updated` for `updated_at`. **Budget a session-assembly seam** (slice03 finding): resolve tree threading *after* assembling the conversation, mirroring Code's compaction pre-pass. | slice05, arc03 | **canonical reading path** for branch trees (latest-leaf? keep all?) |
 | **slice05 — identity + dedup + monotonic merge** *(was slice04)* | id scheme (source + uuid, no cross-source collision); superset-merge on `(uuid, updated_at)`; monotonic-across-exports (deletion inversion vs odm). | arc03, arc04 | represent source in the id; merge conflict resolution |
 | **slice06 — non-message elements** *(was slice05)* | Projects, Memories, Code sidecars (`history.jsonl`, titles) — model as normalized entities or exclude, with rationale. | arc03 | index-or-exclude each, with rationale |
 
@@ -50,7 +50,7 @@ modeling). slice02/03 are symmetric (one per source) and share slice01's types.
 |----|-----------|--------|--------------|--------|--------|----------|-------|
 | B-1 | slice01 (record model) closed | ptr: slice01 cdc-verification | correctness | arc-plan | done | reproduced: CDC structure/invariants + operator cargo run (build ✓ / test ✓ 7+2 / clippy pedantic -D warnings ✓); `fmt --check` attested (paste typo). slice01 CLOSED | gated 2026-06-30 |
 | B-2 | slice02 (Code normalizer) closed | ptr: slice02 cdc-verification | correctness | arc-plan | done | reproduced: CDC structure+logic + operator cargo run (build ✓ / test ✓ 17+2 / clippy pedantic -D warnings ✓ / fmt --check ✓). slice02 CLOSED | gated 2026-07-01 |
-| B-3 | slice03 (message classification) closed | ptr: slice03 cdc-verification | correctness | arc-plan | open | | attested |
+| B-3 | slice03 (message classification) closed | ptr: slice03 cdc-verification | correctness | arc-plan | done | reproduced: CDC structure/logic + operator cargo run (build ✓ / test ✓ 22+2 / clippy pedantic -D warnings ✓ / fmt ✓). slice03 CLOSED | gated 2026-07-01 |
 | B-4 | slice04 (Desktop normalizer) closed | ptr: slice04 cdc-verification | correctness | arc-plan | open | | attested |
 | B-5 | slice05 (identity/dedup/merge) closed | ptr: slice05 cdc-verification | correctness | arc-plan | open | | attested |
 | B-6 | slice06 (non-message elements) closed | ptr: slice06 cdc-verification | correctness | arc-plan | open | | attested |
@@ -69,6 +69,27 @@ cap. Slice closes bubble up here (Part IV); the arc closes with its own
 `closing-report.md` + composition check + independent gate (Part V).
 
 ## Version History
+
+### v1.8 — 2026-07-01
+**slice03 CLOSED** (operator cargo run reproduced build / test 22+2 / clippy pedantic / fmt;
+**B-3 → done**). arc02 at 3/6 slices closed. Next: slice04 (Desktop normalizer), which
+carries the session-assembly seam (v1.7) and surfaces the canonical-reading-path decision.
+
+### v1.7 — 2026-07-01
+**slice03 (message classification) proposed-closed.** CC implemented (8/8 attested); CDC
+reproduced structure/logic (`slice03-message-classification/cdc-verification.md`); cargo
+exit-code rows pending operator run. B-3 attested-pending-CI. Event-retention: **KEEP**
+`system`→Event (non-lossy; arc03 owns the embed filter) — CDC concurs.
+**Load-bearing finding — normalization has a session-assembly phase.** Real compaction data
+(the `compact_boundary` holds `logicalParentUuid`; the post-compaction message points at the
+*boundary*) means threading can't be resolved from a record's own bytes — a session-scoped
+pre-pass (`collect_compaction_bridges` → `CodeContext.compaction_bridges`) runs first, then
+per-record normalization is session-aware. **Budgeted:** slice04 (Desktop branch trees —
+same assemble-then-thread seam; noted in its breakdown row), slice05 (merge is
+session/corpus-scope), and the arc04 ingest caller (must run the pre-pass; skipping it
+degrades threading, doesn't crash). Uncertainties tracked: (1) one-level re-home — verify vs
+a multiply-compacted session, harden to transitive if found; (2) `kind_of`'s `_ => Authored`
+is control-flow-guarded (acceptable). Surfaced by: slice03 closing-report + CDC verification.
 
 ### v1.6 — 2026-07-01
 **slice02 CLOSED** (operator cargo run reproduced build / test 17+2 / clippy pedantic /
