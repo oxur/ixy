@@ -97,13 +97,6 @@ string_newtype! {
 }
 
 string_newtype! {
-    /// An opaque, source-format timestamp string (ISO-8601 for Code, `created_at`
-    /// for Desktop). Parsing into a structured instant is deferred to a later
-    /// slice; ISO-8601 UTC sorts correctly lexicographically in the meantime.
-    Timestamp
-}
-
-string_newtype! {
     /// A branch discriminator for Desktop edit/regeneration forks. Provisional —
     /// the canonical reading-path semantics are an arc02 decision.
     BranchId

@@ -2,8 +2,10 @@
 
 use std::fmt;
 
+use jiff::Timestamp;
+
 use crate::block::Block;
-use crate::ids::{MessageId, Timestamp};
+use crate::ids::MessageId;
 use crate::provenance::Provenance;
 use crate::raw_ref::RawRef;
 use crate::taxonomy::{Role, Source};
@@ -28,9 +30,10 @@ use crate::thread::Thread;
 /// ```
 /// use ixy_core::{
 ///     Block, MessageId, NormalizedMessage, Provenance, RawRef, Role,
-///     SessionId, Source, Thread, Timestamp, Locator, ModelId,
+///     SessionId, Source, Thread, Locator, ModelId,
 /// };
 ///
+/// // The message time is a parsed `jiff::Timestamp`, inferred here from `new`.
 /// let msg = NormalizedMessage::new(
 ///     MessageId::new("m-1")?,
 ///     Provenance::new(SessionId::new("sess-1")?)
@@ -38,13 +41,14 @@ use crate::thread::Thread;
 ///     Role::Assistant,
 ///     vec![Block::Text { text: "hello".into() }],
 ///     Thread::root(),
-///     Timestamp::new("2026-06-30T00:00:00Z")?,
+///     "2026-06-30T00:00:00Z".parse()?,
 ///     RawRef::new(Source::Code, Locator::new("session.jsonl#L1")?),
 /// );
 ///
 /// assert_eq!(msg.source(), Source::Code); // derived from raw_ref
+/// assert_eq!(msg.created(), msg.updated()); // Code: `new` sets updated = created
 /// assert!(msg.thread().is_root());
-/// # Ok::<(), ixy_core::IdError>(())
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, PartialEq, Eq)]
 pub struct NormalizedMessage {
@@ -53,17 +57,23 @@ pub struct NormalizedMessage {
     role: Role,
     blocks: Vec<Block>,
     thread: Thread,
-    timestamp: Timestamp,
+    created: Timestamp,
+    updated: Timestamp,
     raw_ref: RawRef,
 }
 
 impl NormalizedMessage {
-    /// Assembles a normalized message from its parts.
+    /// Assembles a normalized message from its parts, taking `created` as the
+    /// message time and setting `updated == created`.
     ///
-    /// `raw_ref` is mandatory — this is the only constructor, and it takes a
+    /// `raw_ref` is mandatory — this is the primary constructor, and it takes a
     /// [`RawRef`] by value, so a message can never exist without a pointer back
     /// to its bedrock record (the non-lossy invariant). The message's
     /// [`Source`] is taken from `raw_ref`.
+    ///
+    /// For a source that distinguishes edit time (Desktop `updated_at`), chain
+    /// [`with_updated`](Self::with_updated). Code messages are unedited, so
+    /// `updated == created` is the correct default (arc-plan v1.3).
     #[must_use]
     pub fn new(
         id: MessageId,
@@ -71,7 +81,7 @@ impl NormalizedMessage {
         role: Role,
         blocks: Vec<Block>,
         thread: Thread,
-        timestamp: Timestamp,
+        created: Timestamp,
         raw_ref: RawRef,
     ) -> Self {
         Self {
@@ -80,9 +90,18 @@ impl NormalizedMessage {
             role,
             blocks,
             thread,
-            timestamp,
+            created,
+            updated: created,
             raw_ref,
         }
+    }
+
+    /// Overrides the `updated` time (for a source that tracks edits separately,
+    /// e.g. Desktop `updated_at`).
+    #[must_use]
+    pub fn with_updated(mut self, updated: Timestamp) -> Self {
+        self.updated = updated;
+        self
     }
 
     /// The message's own identifier.
@@ -121,10 +140,17 @@ impl NormalizedMessage {
         &self.thread
     }
 
-    /// The message timestamp.
+    /// When the message was created.
     #[must_use]
-    pub fn timestamp(&self) -> &Timestamp {
-        &self.timestamp
+    pub fn created(&self) -> Timestamp {
+        self.created
+    }
+
+    /// When the message was last updated (`== created` unless the source tracks
+    /// edits; slice04 merges on this).
+    #[must_use]
+    pub fn updated(&self) -> Timestamp {
+        self.updated
     }
 
     /// The mandatory pointer back to the bedrock record.
@@ -142,7 +168,8 @@ impl fmt::Debug for NormalizedMessage {
             .field("id", &self.id)
             .field("source", &self.source())
             .field("role", &self.role)
-            .field("timestamp", &self.timestamp)
+            .field("created", &self.created)
+            .field("updated", &self.updated)
             .field("thread", &self.thread)
             .field("provenance", &self.provenance)
             .field("raw_ref", &self.raw_ref)
@@ -157,6 +184,10 @@ mod tests {
     use super::*;
     use crate::ids::{Locator, SessionId};
 
+    fn ts(s: &str) -> Timestamp {
+        s.parse().unwrap()
+    }
+
     fn sample() -> NormalizedMessage {
         NormalizedMessage::new(
             MessageId::new("m-1").unwrap(),
@@ -166,20 +197,31 @@ mod tests {
                 text: "SECRET-BODY-xyz".into(),
             }],
             Thread::root(),
-            Timestamp::new("2026-06-30T00:00:00Z").unwrap(),
+            ts("2026-06-30T00:00:00Z"),
             RawRef::new(Source::Code, Locator::new("session.jsonl#L1").unwrap()),
         )
     }
 
     #[test]
     fn raw_ref_required() {
-        // `new` is the sole constructor and demands a `RawRef` by value; a
+        // `new` is the primary constructor and demands a `RawRef` by value; a
         // message therefore always carries its bedrock pointer.
         let msg = sample();
         assert_eq!(msg.raw_ref().source(), Source::Code);
         assert_eq!(msg.raw_ref().locator().as_str(), "session.jsonl#L1");
         // Source is single-sourced from the raw ref.
         assert_eq!(msg.source(), msg.raw_ref().source());
+    }
+
+    #[test]
+    fn new_sets_updated_to_created_and_with_updated_overrides() {
+        let msg = sample();
+        assert_eq!(msg.created(), msg.updated());
+
+        let later = ts("2026-06-30T01:00:00Z");
+        let edited = sample().with_updated(later);
+        assert_eq!(edited.updated(), later);
+        assert_ne!(edited.created(), edited.updated());
     }
 
     #[test]

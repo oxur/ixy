@@ -7,17 +7,20 @@
 //! **one** record shape instead of two source schemas.
 //!
 //! The model is designed against the arc01 discovery synthesis
-//! (`docs/design-v0.1.0/arc01-discovery/corpus-map.md`). This crate is **types,
-//! invariants, and tests only** — the normalizers that populate these types, and
-//! any persistence, live in later slices.
+//! (`docs/design-v0.1.0/arc01-discovery/corpus-map.md`). Alongside the record
+//! types it carries the **Code normalizer** ([`normalize_code_record`]) — a pure
+//! function from a raw Claude Code JSONL record to a [`NormalizedMessage`] or a
+//! classified [`CodeSidecar`]. The Desktop normalizer and persistence live in
+//! later slices.
 //!
 //! # The model
 //!
 //! [`NormalizedMessage`] is the flagship type. It composes:
 //!
 //! - [`MessageId`] and the other validating id newtypes ([`SessionId`],
-//!   [`AccountId`], [`ModelId`], [`MachineId`], [`Timestamp`], [`BranchId`],
-//!   [`Locator`]) — no bare-string ids (TD-03).
+//!   [`AccountId`], [`ModelId`], [`MachineId`], [`BranchId`], [`Locator`]) — no
+//!   bare-string ids (TD-03). Message times are `jiff::Timestamp` instants, not
+//!   strings.
 //! - [`Source`] and [`Role`] — closed, `#[non_exhaustive]` taxonomies.
 //! - [`Block`] — the unified content-block enum, whose [`Debug`] redacts bodies.
 //! - [`Provenance`] — a **sparse union**: every source-specific dimension is
@@ -43,6 +46,8 @@
 #![allow(clippy::module_name_repetitions)]
 
 mod block;
+mod code;
+mod error;
 mod ids;
 mod message;
 mod provenance;
@@ -51,9 +56,9 @@ mod taxonomy;
 mod thread;
 
 pub use block::Block;
-pub use ids::{
-    AccountId, BranchId, IdError, Locator, MachineId, MessageId, ModelId, SessionId, Timestamp,
-};
+pub use code::{CodeContext, CodeOutcome, CodeSidecar, normalize_code_record};
+pub use error::NormalizeError;
+pub use ids::{AccountId, BranchId, IdError, Locator, MachineId, MessageId, ModelId, SessionId};
 pub use message::NormalizedMessage;
 pub use provenance::Provenance;
 pub use raw_ref::RawRef;
