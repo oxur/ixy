@@ -8,7 +8,7 @@ use crate::block::Block;
 use crate::ids::MessageId;
 use crate::provenance::Provenance;
 use crate::raw_ref::RawRef;
-use crate::taxonomy::{Role, Source};
+use crate::taxonomy::{MessageKind, Role, Source};
 use crate::thread::Thread;
 
 /// A single message, normalized from Claude Code or Claude Desktop into one
@@ -29,8 +29,8 @@ use crate::thread::Thread;
 ///
 /// ```
 /// use ixy_core::{
-///     Block, MessageId, NormalizedMessage, Provenance, RawRef, Role,
-///     SessionId, Source, Thread, Locator, ModelId,
+///     Block, MessageId, MessageKind, NormalizedMessage, Provenance, RawRef,
+///     Role, SessionId, Source, Thread, Locator, ModelId,
 /// };
 ///
 /// // The message time is a parsed `jiff::Timestamp`, inferred here from `new`.
@@ -46,6 +46,7 @@ use crate::thread::Thread;
 /// );
 ///
 /// assert_eq!(msg.source(), Source::Code); // derived from raw_ref
+/// assert_eq!(msg.kind(), MessageKind::Authored); // `new` defaults to Authored
 /// assert_eq!(msg.created(), msg.updated()); // Code: `new` sets updated = created
 /// assert!(msg.thread().is_root());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -55,6 +56,7 @@ pub struct NormalizedMessage {
     id: MessageId,
     provenance: Provenance,
     role: Role,
+    kind: MessageKind,
     blocks: Vec<Block>,
     thread: Thread,
     created: Timestamp,
@@ -88,6 +90,7 @@ impl NormalizedMessage {
             id,
             provenance,
             role,
+            kind: MessageKind::Authored,
             blocks,
             thread,
             created,
@@ -101,6 +104,15 @@ impl NormalizedMessage {
     #[must_use]
     pub fn with_updated(mut self, updated: Timestamp) -> Self {
         self.updated = updated;
+        self
+    }
+
+    /// Sets the [`MessageKind`] (defaults to [`MessageKind::Authored`]). The
+    /// normalizers mark injected context and telemetry/structural events so
+    /// arc03 can embed the right subset.
+    #[must_use]
+    pub fn with_kind(mut self, kind: MessageKind) -> Self {
+        self.kind = kind;
         self
     }
 
@@ -126,6 +138,12 @@ impl NormalizedMessage {
     #[must_use]
     pub fn role(&self) -> Role {
         self.role
+    }
+
+    /// How retrieval should treat this message (authored / context / event).
+    #[must_use]
+    pub fn kind(&self) -> MessageKind {
+        self.kind
     }
 
     /// The content blocks.
@@ -168,6 +186,7 @@ impl fmt::Debug for NormalizedMessage {
             .field("id", &self.id)
             .field("source", &self.source())
             .field("role", &self.role)
+            .field("kind", &self.kind)
             .field("created", &self.created)
             .field("updated", &self.updated)
             .field("thread", &self.thread)
@@ -231,8 +250,19 @@ mod tests {
             !rendered.contains("SECRET-BODY-xyz"),
             "body leaked: {rendered}"
         );
-        // Non-secret structure is still present.
+        // Non-secret structure is still present, including the kind marker.
         assert!(rendered.contains("NormalizedMessage"));
         assert!(rendered.contains("block_count"));
+        assert!(rendered.contains("kind"));
+        assert!(rendered.contains("Authored"));
+    }
+
+    #[test]
+    fn new_defaults_authored_and_with_kind_overrides() {
+        assert_eq!(sample().kind(), MessageKind::Authored);
+        assert_eq!(
+            sample().with_kind(MessageKind::Event).kind(),
+            MessageKind::Event
+        );
     }
 }

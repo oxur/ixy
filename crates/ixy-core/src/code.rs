@@ -8,6 +8,7 @@
 //! that moved or is new. Every one of the 13 record types is dispositioned; the
 //! match is exhaustive, so a new type cannot be silently dropped.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use serde::Deserialize;
@@ -18,13 +19,20 @@ use crate::ids::{Locator, MachineId, MessageId, ModelId, SessionId};
 use crate::message::NormalizedMessage;
 use crate::provenance::Provenance;
 use crate::raw_ref::RawRef;
-use crate::taxonomy::{Role, Source};
+use crate::taxonomy::{MessageKind, Role, Source};
 use crate::thread::Thread;
 
 /// Ambient facts about a Code record that live *outside* the record itself: the
 /// config root its session file was found under, the machine the corpus was
-/// collected on, and the bedrock file that anchors the [`RawRef`] locator.
-#[derive(Debug, Clone)]
+/// collected on, the bedrock file that anchors the [`RawRef`] locator, and the
+/// session's compaction bridges (see [`collect_compaction_bridges`]).
+///
+/// Because compaction re-homing needs to see a *different* record than the one
+/// being normalized (the boundary that a post-compaction message points at),
+/// the normalizer is per-record but takes this session-scoped context. Build
+/// the bridge map with a pre-pass over the session's lines; the other fields are
+/// per-file. Use `..Default::default()` so future fields don't break call sites.
+#[derive(Debug, Clone, Default)]
 pub struct CodeContext {
     /// The `~/.claude*` config root the record's session file lives under.
     pub config_root: Option<PathBuf>,
@@ -33,6 +41,10 @@ pub struct CodeContext {
     /// A stable identifier for the bedrock file, used as the locator prefix
     /// (e.g. the session file path). The record `uuid` is appended per message.
     pub source_file: String,
+    /// Map from a bridging record's `uuid` (a `compact_boundary`) to the
+    /// `logicalParentUuid` it bridges to (the pre-compaction tail). Empty when
+    /// the session has no compaction. Populate via [`collect_compaction_bridges`].
+    pub compaction_bridges: HashMap<String, String>,
 }
 
 /// The result of normalizing one Code record.
@@ -157,15 +169,28 @@ fn envelope_to_message(
     let locator = Locator::new(format!("{}#{uuid}", ctx.source_file))?;
     let raw_ref = RawRef::new(Source::Code, locator);
 
-    Ok(NormalizedMessage::new(
+    let message = NormalizedMessage::new(
         id,
         provenance,
         role_of(record),
         blocks_of(record),
-        thread_of(record)?,
+        thread_of(record, ctx)?,
         created,
         raw_ref,
-    ))
+    );
+    Ok(message.with_kind(kind_of(record.record_type)))
+}
+
+/// Classifies an envelope record for retrieval (arc-plan v1.5): `user`/
+/// `assistant` are authored turns, `attachment` is injected context, and
+/// `system` is a telemetry/structural event.
+fn kind_of(record_type: RecordType) -> MessageKind {
+    match record_type {
+        RecordType::Attachment => MessageKind::Context,
+        RecordType::System => MessageKind::Event,
+        // user / assistant (the only other types that reach here) are authored.
+        _ => MessageKind::Authored,
+    }
 }
 
 /// Maps the record's `message.role` (preferred) or its `type` onto a [`Role`].
@@ -185,18 +210,57 @@ fn role_of(record: &RawRecord) -> Role {
     }
 }
 
-/// Threading, bridging `logicalParentUuid` across compaction boundaries: a
-/// post-compaction root has `parentUuid == null` but a logical parent pointing
-/// across the gap, so it is threaded as a child, not a root.
-fn thread_of(record: &RawRecord) -> Result<Thread, NormalizeError> {
+/// Threading, re-homing across compaction boundaries.
+///
+/// A `compact_boundary` is now an [`Event`](MessageKind::Event), not an authored
+/// message, but in the real data a post-compaction authored message's
+/// `parentUuid` points *at* the boundary (which itself carries
+/// `logicalParentUuid` → the pre-compaction tail). So when a record's effective
+/// parent is a known boundary, thread it to the boundary's bridge target
+/// instead — the authored message chains across the (skipped) Event boundary to
+/// the pre-compaction tail. Own-`logicalParentUuid` also acts as a parent, so
+/// the boundary record itself threads to that tail.
+fn thread_of(record: &RawRecord, ctx: &CodeContext) -> Result<Thread, NormalizeError> {
     match record
         .parent_uuid
         .as_deref()
         .or(record.logical_parent_uuid.as_deref())
     {
-        Some(parent) => Ok(Thread::child(MessageId::new(parent)?)),
+        Some(parent) => {
+            let effective = ctx
+                .compaction_bridges
+                .get(parent)
+                .map_or(parent, String::as_str);
+            Ok(Thread::child(MessageId::new(effective)?))
+        }
         None => Ok(Thread::root()),
     }
+}
+
+/// Scans a session's raw records for compaction bridges, returning a map from
+/// each bridging record's `uuid` to the `logicalParentUuid` it bridges to (the
+/// pre-compaction tail). Feed the result into [`CodeContext::compaction_bridges`]
+/// so the normalizer can thread post-compaction messages across the boundary.
+///
+/// This is the session-level pre-pass that per-record normalization requires: a
+/// post-compaction message only names the boundary, not the tail the boundary
+/// bridges to. Lines that do not parse are skipped (open-union posture). Only
+/// `compact_boundary` records carry `logicalParentUuid`, so gating on its
+/// presence identifies exactly the bridges.
+#[must_use]
+pub fn collect_compaction_bridges<'a>(
+    lines: impl IntoIterator<Item = &'a str>,
+) -> HashMap<String, String> {
+    let mut bridges = HashMap::new();
+    for line in lines {
+        let Ok(record) = serde_json::from_str::<RawRecord>(line) else {
+            continue;
+        };
+        if let (Some(uuid), Some(logical)) = (record.uuid, record.logical_parent_uuid) {
+            bridges.insert(uuid, logical);
+        }
+    }
+    bridges
 }
 
 /// Derives the content blocks: `message.content` if present, else an
@@ -348,6 +412,7 @@ mod tests {
             config_root: Some(PathBuf::from("/Users/x/.claude")),
             machine: Some(MachineId::new("laptop-1").unwrap()),
             source_file: "session.jsonl".to_string(),
+            ..Default::default()
         }
     }
 
@@ -482,13 +547,16 @@ mod tests {
     #[test]
     fn code_disposition_all_13_types() {
         let ts = r#""timestamp":"2026-06-18T00:00:00Z""#;
-        // 4 envelope types → Message.
-        for ty in ["assistant", "user", "system", "attachment"] {
+        // 4 envelope types → Message, each with its retrieval kind (M-6 split).
+        let envelope_kinds = [
+            ("assistant", MessageKind::Authored),
+            ("user", MessageKind::Authored),
+            ("attachment", MessageKind::Context),
+            ("system", MessageKind::Event),
+        ];
+        for (ty, want_kind) in envelope_kinds {
             let line = format!(r#"{{"type":"{ty}","uuid":"x","sessionId":"s",{ts}}}"#);
-            assert!(
-                matches!(normalize(&line), CodeOutcome::Message(_)),
-                "{ty} should be a message"
-            );
+            assert_eq!(message(normalize(&line)).kind(), want_kind, "{ty} kind");
         }
         // 9 sidecars → the right CodeSidecar.
         let sidecar = |line: &str| match normalize(line) {
@@ -540,5 +608,76 @@ mod tests {
         let msg = message(normalize(line));
         assert_eq!(msg.raw_ref().source(), Source::Code);
         assert_eq!(msg.raw_ref().locator().as_str(), "session.jsonl#u-99");
+    }
+
+    #[test]
+    fn code_kind_authored() {
+        for ty in ["user", "assistant"] {
+            let line = format!(
+                r#"{{"type":"{ty}","uuid":"x","sessionId":"s","timestamp":"2026-06-18T00:00:00Z","message":{{"role":"{ty}","content":[]}}}}"#
+            );
+            assert_eq!(
+                message(normalize(&line)).kind(),
+                MessageKind::Authored,
+                "{ty}"
+            );
+        }
+    }
+
+    #[test]
+    fn code_kind_context() {
+        let line = r#"{"type":"attachment","uuid":"t","sessionId":"s","timestamp":"2026-06-18T00:00:00Z","attachment":{"type":"file","content":"x"}}"#;
+        let msg = message(normalize(line));
+        assert_eq!(msg.kind(), MessageKind::Context);
+        // attachment content is kept as a Meta block (not dropped).
+        assert!(matches!(&msg.blocks()[0], Block::Meta { kind, .. } if kind == "attachment"));
+    }
+
+    #[test]
+    fn code_kind_event() {
+        let line = r#"{"type":"system","uuid":"y","sessionId":"s","timestamp":"2026-06-18T00:00:00Z","subtype":"turn_duration"}"#;
+        assert_eq!(message(normalize(line)).kind(), MessageKind::Event);
+    }
+
+    #[test]
+    fn code_compaction_rehome() {
+        // Real shape (verified in-trust-domain): the boundary has parentUuid null
+        // + logicalParentUuid → pre-tail; the post-compaction message's parentUuid
+        // points AT the boundary.
+        let boundary = r#"{"type":"system","uuid":"bnd","parentUuid":null,"logicalParentUuid":"pre-tail","sessionId":"s","timestamp":"2026-06-18T00:00:00Z","subtype":"compact_boundary"}"#;
+        let post = r#"{"type":"user","uuid":"post","parentUuid":"bnd","sessionId":"s","timestamp":"2026-06-18T00:00:01Z","message":{"role":"user","content":"resumed"}}"#;
+
+        let bridges = collect_compaction_bridges([boundary, post]);
+        assert_eq!(bridges.get("bnd").map(String::as_str), Some("pre-tail"));
+
+        let ctx = CodeContext {
+            source_file: "session.jsonl".to_string(),
+            compaction_bridges: bridges,
+            ..Default::default()
+        };
+
+        // The authored post-compaction message threads ACROSS the (Event) boundary
+        // to the pre-compaction tail — not to the boundary itself.
+        let post_msg = match normalize_code_record(post, &ctx).unwrap() {
+            CodeOutcome::Message(m) => *m,
+            CodeOutcome::Sidecar(_) => panic!("expected message"),
+        };
+        assert_eq!(post_msg.kind(), MessageKind::Authored);
+        assert_eq!(
+            post_msg.thread().parent_id().map(MessageId::as_str),
+            Some("pre-tail"),
+            "post-compaction message must re-home to the pre-compaction tail"
+        );
+
+        // The boundary itself is an Event that threads to the pre-compaction tail.
+        let boundary_msg = match normalize_code_record(boundary, &ctx).unwrap() {
+            CodeOutcome::Message(m) => *m,
+            CodeOutcome::Sidecar(_) => panic!("expected message"),
+        };
+        assert_eq!(boundary_msg.kind(), MessageKind::Event);
+        assert_eq!(
+            boundary_msg.thread().parent_id().map(MessageId::as_str),
+            Some("pre-tail")
+        );
     }
 }

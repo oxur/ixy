@@ -21,7 +21,8 @@
 //!   [`AccountId`], [`ModelId`], [`MachineId`], [`BranchId`], [`Locator`]) — no
 //!   bare-string ids (TD-03). Message times are `jiff::Timestamp` instants, not
 //!   strings.
-//! - [`Source`] and [`Role`] — closed, `#[non_exhaustive]` taxonomies.
+//! - [`Source`], [`Role`], and [`MessageKind`] (authored / context / event) —
+//!   closed, `#[non_exhaustive]` taxonomies.
 //! - [`Block`] — the unified content-block enum, whose [`Debug`] redacts bodies.
 //! - [`Provenance`] — a **sparse union**: every source-specific dimension is
 //!   optional, anchored by the always-present session/conversation id.
@@ -56,11 +57,13 @@ mod taxonomy;
 mod thread;
 
 pub use block::Block;
-pub use code::{CodeContext, CodeOutcome, CodeSidecar, normalize_code_record};
+pub use code::{
+    CodeContext, CodeOutcome, CodeSidecar, collect_compaction_bridges, normalize_code_record,
+};
 pub use error::NormalizeError;
 pub use ids::{AccountId, BranchId, IdError, Locator, MachineId, MessageId, ModelId, SessionId};
 pub use message::NormalizedMessage;
 pub use provenance::Provenance;
 pub use raw_ref::RawRef;
-pub use taxonomy::{Role, Source};
+pub use taxonomy::{MessageKind, Role, Source};
 pub use thread::Thread;
