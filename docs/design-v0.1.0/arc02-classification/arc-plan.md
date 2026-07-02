@@ -51,7 +51,7 @@ modeling). slice02/03 are symmetric (one per source) and share slice01's types.
 | B-1 | slice01 (record model) closed | ptr: slice01 cdc-verification | correctness | arc-plan | done | reproduced: CDC structure/invariants + operator cargo run (build ✓ / test ✓ 7+2 / clippy pedantic -D warnings ✓); `fmt --check` attested (paste typo). slice01 CLOSED | gated 2026-06-30 |
 | B-2 | slice02 (Code normalizer) closed | ptr: slice02 cdc-verification | correctness | arc-plan | done | reproduced: CDC structure+logic + operator cargo run (build ✓ / test ✓ 17+2 / clippy pedantic -D warnings ✓ / fmt --check ✓). slice02 CLOSED | gated 2026-07-01 |
 | B-3 | slice03 (message classification) closed | ptr: slice03 cdc-verification | correctness | arc-plan | done | reproduced: CDC structure/logic + operator cargo run (build ✓ / test ✓ 22+2 / clippy pedantic -D warnings ✓ / fmt ✓). slice03 CLOSED | gated 2026-07-01 |
-| B-4 | slice04 (Desktop normalizer) closed | ptr: slice04 cdc-verification | correctness | arc-plan | open | | attested |
+| B-4 | slice04 (Desktop normalizer) closed | ptr: slice04 cdc-verification | correctness | arc-plan | open | attested: CC 8/8; CDC reproduced structure/logic (`slice04-desktop-normalizer/cdc-verification.md`); cargo exit-codes pending operator. **CDC finding: MSRV inaccurate (let-chain needs ≥1.88, manifest says 1.85) — see v1.9** | → done when cargo gates reproduce |
 | B-5 | slice05 (identity/dedup/merge) closed | ptr: slice05 cdc-verification | correctness | arc-plan | open | | attested |
 | B-6 | slice06 (non-message elements) closed | ptr: slice06 cdc-verification | correctness | arc-plan | open | | attested |
 | B-7 | **Compose:** a real Code record AND a real Desktop message both normalize to the same `NormalizedMessage` type end-to-end | arc-scale demo: normalize sample records from each source | serious | arc-plan | open | | reproduce at arc scale |
@@ -69,6 +69,29 @@ cap. Slice closes bubble up here (Part IV); the arc closes with its own
 `closing-report.md` + composition check + independent gate (Part V).
 
 ## Version History
+
+### v1.9 — 2026-07-02
+**slice04 (Desktop normalizer) proposed-closed.** CC implemented (8/8 attested; `desktop.rs`
++ a shared `content.rs` block mapper so Code/Desktop can't drift); CDC reproduced
+structure/logic (`slice04-desktop-normalizer/cdc-verification.md`); cargo exit-code rows
+pending operator. B-4 attested-pending-CI. **Composition milestone:** both sources now
+normalize to `NormalizedMessage` via symmetric normalizers sharing NormalizeError / slice01
+types / MessageKind / content.rs. Canonical-path: **KEEP-ALL** branches (`BranchId`-tagged;
+latest-leaf deferred to arc03) — CDC concurs.
+
+**CDC finding (workspace-level) — MSRV inaccurate.** `desktop.rs` uses a **let-chain**
+(stabilized Rust **1.88**, edition 2024), but the workspace declares `rust-version = "1.85"`;
+the crate needs ≥1.88 and will **not** build on 1.85. The 1.85 floor was asserted, never
+reproduced (every gate ran on a newer toolchain). **Recommend:** bump `rust-version` to
+`"1.88"` (accurate + simplest) *or* refactor the let-chain to hold 1.85, **and add an
+MSRV-verify step** (pinned-toolchain CI / `cargo-msrv verify`) so the claim is reproduced.
+Arc-scope (workspace manifest).
+
+Dispositioned: **session-assembler unification** deferred to slice05 (YAGNI at two callers;
+extract only if a third real use appears — the `fs_index` lesson); `tool_use_id` link → arc03;
+`BranchId` fork-heads acceptable (tree intact via `parent_id`); unknown-`sender`→Human
+acceptable (real set closed to {human,assistant}). Surfaced by: slice04 closing-report + CDC
+verification.
 
 ### v1.8 — 2026-07-01
 **slice03 CLOSED** (operator cargo run reproduced build / test 22+2 / clippy pedantic / fmt;
