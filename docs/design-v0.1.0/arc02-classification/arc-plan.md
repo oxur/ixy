@@ -24,9 +24,10 @@ bedrock so normalization is never lossy.
 |-------|-------|------------------|----------------------------------------|
 | **slice01 — record model** | `NormalizedMessage` + `Block` (text/thinking/tool_use/tool_result/meta) + `Role` + `Provenance` (sparse) + `Thread` types in `ixy-core`; invariants + tests. | 02–05 | secret/PII redaction in `Debug` (API-18); `#[non_exhaustive]` on the block/role enums |
 | **slice02 — Code normalizer (+ time-model revision)** | **First:** revise the record time model — replace the single `timestamp` with two flat fields `created`/`updated`, each a **`jiff` UTC instant** (parsed; Code sets `updated = created`). **Then:** Code JSONL record → `NormalizedMessage`; disposition all 13 types (message vs metadata vs drop); threading (`uuid`/`parentUuid` + `logicalParentUuid`). | slice03, slice04, arc03 | which sidecar types become metadata vs dropped |
-| **slice03 — Desktop normalizer** | Desktop conversation/message → `NormalizedMessage`; `sender`→role, content-array→blocks, **sentinel-root** detection, tree/branch handling. | slice04, arc03 | **canonical reading path** for branch trees (latest-leaf? keep all branches?) |
-| **slice04 — identity + dedup + monotonic merge** | id scheme (source + uuid, no cross-source collision); superset-merge on `(uuid, updated_at)`; monotonic-across-exports (deletion inversion vs odm). | arc03, arc04 | represent source in the id; merge conflict resolution |
-| **slice05 — non-message elements** | Projects, Memories, Code sidecars (`history.jsonl`, titles) — model as normalized entities or exclude, with rationale. | arc03 | index-or-exclude each, with rationale |
+| **slice03 — message classification** *(inserted, v1.6)* | Add `MessageKind {Authored, Context, Event}` to `NormalizedMessage`; reclassify the Code normalizer (`user`/`assistant`→Authored, `attachment`→Context, `system`→Event) + **re-home** the `compact_boundary` `logicalParentUuid` bridge onto the post-compaction message. | slice04–06, arc03 | Event retention (drop pure telemetry vs keep as metadata?); how threading crosses a re-homed/eventized boundary |
+| **slice04 — Desktop normalizer** *(was slice03)* | Desktop conversation/message → `NormalizedMessage` (kinded: authored turns + `attachment`→Context); `sender`→role, content-array→blocks, **sentinel-root** detection, tree/branch handling; `with_updated` for `updated_at`. | slice05, arc03 | **canonical reading path** for branch trees (latest-leaf? keep all?) |
+| **slice05 — identity + dedup + monotonic merge** *(was slice04)* | id scheme (source + uuid, no cross-source collision); superset-merge on `(uuid, updated_at)`; monotonic-across-exports (deletion inversion vs odm). | arc03, arc04 | represent source in the id; merge conflict resolution |
+| **slice06 — non-message elements** *(was slice05)* | Projects, Memories, Code sidecars (`history.jsonl`, titles) — model as normalized entities or exclude, with rationale. | arc03 | index-or-exclude each, with rationale |
 
 Sizing: each is one-context (types; per-source normalizer; dedup logic; element
 modeling). slice02/03 are symmetric (one per source) and share slice01's types.
@@ -48,16 +49,17 @@ modeling). slice02/03 are symmetric (one per source) and share slice01's types.
 | ID | Criterion | Verify | Significance | Origin | Status | Evidence | Notes |
 |----|-----------|--------|--------------|--------|--------|----------|-------|
 | B-1 | slice01 (record model) closed | ptr: slice01 cdc-verification | correctness | arc-plan | done | reproduced: CDC structure/invariants + operator cargo run (build ✓ / test ✓ 7+2 / clippy pedantic -D warnings ✓); `fmt --check` attested (paste typo). slice01 CLOSED | gated 2026-06-30 |
-| B-2 | slice02 (Code normalizer) closed | ptr: slice02 cdc-verification | correctness | arc-plan | open | | attested |
-| B-3 | slice03 (Desktop normalizer) closed | ptr: slice03 cdc-verification | correctness | arc-plan | open | | attested |
-| B-4 | slice04 (identity/dedup/merge) closed | ptr: slice04 cdc-verification | correctness | arc-plan | open | | attested |
-| B-5 | slice05 (non-message elements) closed | ptr: slice05 cdc-verification | correctness | arc-plan | open | | attested |
-| B-6 | **Compose:** a real Code record AND a real Desktop message both normalize to the same `NormalizedMessage` type end-to-end | arc-scale demo: normalize sample records from each source | serious | arc-plan | open | | reproduce at arc scale |
-| B-7 | **Compose:** provenance sparse-union is faithful per source (Code fills model/cwd/version; Desktop fills account; each leaves the other's fields `None`) | arc-scale demo: inspect normalized provenance from each source | serious | arc-plan | open | | reproduce at arc scale |
-| B-8 | **Compose:** dedup/monotonic-merge — an overlapping re-export yields a superset-merge (no dupes, no deletions) | arc-scale demo: normalize two overlapping exports; assert merge | serious | arc-plan | open | | reproduce at arc scale |
-| B-9 | **Compose:** normalization is non-lossy — every record carries a `raw_ref`; bedrock is recoverable | arc-scale demo: round-trip a sample record to its raw bedrock | serious | arc-plan | open | | reproduce at arc scale |
-| B-10 | **Compose:** the full corpus-map taxonomy is dispositioned (all 13 Code types, all Desktop block types, sentinel roots, branches) | arc-scale: coverage check vs corpus-map §2 | serious | arc-plan | open | | reproduce at arc scale |
-| B-11 | bubble-up findings dispositioned | ptr: arc-plan change-log | correctness | bubble-up | open | | accrues as slices close |
+| B-2 | slice02 (Code normalizer) closed | ptr: slice02 cdc-verification | correctness | arc-plan | done | reproduced: CDC structure+logic + operator cargo run (build ✓ / test ✓ 17+2 / clippy pedantic -D warnings ✓ / fmt --check ✓). slice02 CLOSED | gated 2026-07-01 |
+| B-3 | slice03 (message classification) closed | ptr: slice03 cdc-verification | correctness | arc-plan | open | | attested |
+| B-4 | slice04 (Desktop normalizer) closed | ptr: slice04 cdc-verification | correctness | arc-plan | open | | attested |
+| B-5 | slice05 (identity/dedup/merge) closed | ptr: slice05 cdc-verification | correctness | arc-plan | open | | attested |
+| B-6 | slice06 (non-message elements) closed | ptr: slice06 cdc-verification | correctness | arc-plan | open | | attested |
+| B-7 | **Compose:** a real Code record AND a real Desktop message both normalize to the same `NormalizedMessage` type end-to-end | arc-scale demo: normalize sample records from each source | serious | arc-plan | open | | reproduce at arc scale |
+| B-8 | **Compose:** provenance sparse-union is faithful per source (Code fills model/cwd/version; Desktop fills account; each leaves the other's fields `None`) | arc-scale demo: inspect normalized provenance from each source | serious | arc-plan | open | | reproduce at arc scale |
+| B-9 | **Compose:** dedup/monotonic-merge — an overlapping re-export yields a superset-merge (no dupes, no deletions) | arc-scale demo: normalize two overlapping exports; assert merge | serious | arc-plan | open | | reproduce at arc scale |
+| B-10 | **Compose:** normalization is non-lossy — every record carries a `raw_ref`; bedrock is recoverable | arc-scale demo: round-trip a sample record to its raw bedrock | serious | arc-plan | open | | reproduce at arc scale |
+| B-11 | **Compose:** the full corpus-map taxonomy is dispositioned (all 13 Code types, all Desktop block types, sentinel roots, branches) + `MessageKind` assigned (authored/context/event) | arc-scale: coverage check vs corpus-map §2 + kind | serious | arc-plan | open | | reproduce at arc scale |
+| B-12 | bubble-up findings dispositioned | ptr: arc-plan change-log | correctness | bubble-up | open | | accrues as slices close |
 
 ## Method
 
@@ -67,6 +69,62 @@ cap. Slice closes bubble up here (Part IV); the arc closes with its own
 `closing-report.md` + composition check + independent gate (Part V).
 
 ## Version History
+
+### v1.6 — 2026-07-01
+**slice02 CLOSED** (operator cargo run reproduced build / test 17+2 / clippy pedantic /
+fmt; **B-2 → done**). **Structure change (operator-confirmed):** inserted **slice03 —
+message classification** (the `MessageKind` marker + Code reclassification + `compact_boundary`
+bridge re-home from v1.5's decision); **renumbered** Desktop → slice04, dedup → slice05,
+non-message elements → slice06. Arc-ledger class-(a) rows renumbered (new **B-3** = message
+classification; old B-3…B-5 → **B-4…B-6**); composition rows old B-6…B-10 → **B-7…B-11**
+(B-11 gains a kind-assignment clause); bubble-up old B-11 → **B-12**.
+> **Bridge note.** Any citation written before v1.6 to a B-row ≥ B-3 or a slice ≥ slice03
+> must be re-read against the current table — resolve by *description*, not number. First
+> insert in arc02; if a second arises, switch to stable row IDs (odm's lesson).
+
+### v1.5 — 2026-07-01
+**Envelope-classification DECIDED** (operator confirmed CDC's finding-1 recommendation).
+The retrievable message stream = **authored turns** (`user`→Human, `assistant`→Assistant);
+**`attachment`** = retrievable **context** (kept, marked — not an authored turn);
+**`system`** = a **metadata/event** channel, **not embedded**, with `compact_boundary`'s
+`logicalParentUuid` bridge **re-homed** onto the post-compaction message's threading.
+Supersedes v1.4's OPEN decision.
+
+**Landing plan (proposed — pending operator confirm of the *structure*):** a new slice
+carries (a) a lightweight model marker `MessageKind {Authored, Context, Event}` on
+`NormalizedMessage`, (b) Code-normalizer reclassification (`system`→Event, `attachment`→
+Context) + bridge re-home, so (c) the Desktop normalizer targets the kinded model from the
+start. This inserts *before* Desktop → renumber Desktop/dedup/elements (slice03→04→05→06)
+and the B-ledger rows. **Alternative:** fold the model refinement into the Desktop slice
+(no renumber, larger slice). CDC leans the dedicated inserted slice (cleaner; keeps Code's
+fix out of the Desktop slice) — one renumber is acceptable (odm precedent), but it's the
+operator's structural call.
+
+### v1.4 — 2026-07-01
+**slice02 (Code normalizer + jiff time model) proposed-closed.** CC implemented (10/10
+attested); CDC reproduced structure + logic from source
+(`slice02-code-normalizer/cdc-verification.md`); cargo exit-code rows pending CI/operator.
+B-2 attested-pending-CI.
+
+**OPEN DECISION — "envelope ≠ conversational message" (finding 1, operator's call).**
+`system` (telemetry: turn_duration/api_error; structural: compact_boundary) and
+`attachment` (injected context) are provenance-bearing but not *authored turns*; mapping
+them to `NormalizedMessage` yields empty/`Meta`-only records that would pollute the arc03
+embed stream. **CDC recommendation:** the retrievable message stream = authored turns
+(`user`→Human, `assistant`→Assistant); **`attachment`** = keep as retrievable *context*
+(real injected content) but marked/kinded so arc03 can choose to embed or not; **`system`**
+= a metadata/event channel, **not** a message (telemetry excluded from embedding), with
+`compact_boundary`'s `logicalParentUuid` bridge **re-homed** onto the post-compaction
+message's threading (finding 1a). **Wants an operator decision before slice03** (which
+shares the attachment question) and certainly before arc03. If adopted, spawns a small
+remediation to slice02's classification — routed as a new slice, not "slice02.1".
+
+Dispositioned: **finding 2** (`Role::Tool` unreachable from Code/Desktop → keep,
+`#[non_exhaustive]`; revisit for removal at arc close); **finding 3** (`tool_use_id`↔`id`
+link dropped → deferred to arc03; `raw_ref` preserves recoverability, so add link ids only
+if arc03 indexes tool chains). **slice03 handoff notes** (reuse `NormalizeError`;
+`with_updated` for Desktop `updated_at`; sentinel-root detection; simpler role map) carried
+into slice03's plan. Surfaced by: slice02 closing-report bubble-up + CDC verification.
 
 ### v1.3 — 2026-06-30
 **Timestamp design decision recorded** (surfaced by slice01's bubble-up + CC's escalation

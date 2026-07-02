@@ -39,8 +39,9 @@ sandbox allows + operator/CI runs cargo gates → `reproduced`. Tests use
 
 ## Closure
 
-Closed at commit <pending operator gate> on 2026-07-01. Verified by: CDC + operator/CI (pending).
+**Closed 2026-07-01.** Verified by: CDC (`cdc-verification.md`, structure/logic reproduced)
++ operator cargo run (build ✓, test ✓ 17 unit + 2 doctest, clippy pedantic -D warnings ✓,
+fmt --check ✓).
 Rows: 10. Done: 10. Deferred: 0. No-op: 0.
-Evidence strength: all rows `attested` (CC) — awaiting CDC (structure/logic) +
-operator/CI cargo gates (`build`/`test` 17 unit + 2 doctest/`clippy -D warnings`
-pedantic/`fmt --check`, all exit 0 locally) → `reproduced`.
+Evidence strength: **all 10 rows reproduced** (CDC structure/logic + operator cargo gates).
+**slice02 CLOSED; B-2 → done.**
