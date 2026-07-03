@@ -52,7 +52,7 @@ modeling). slice02/03 are symmetric (one per source) and share slice01's types.
 | B-2 | slice02 (Code normalizer) closed | ptr: slice02 cdc-verification | correctness | arc-plan | done | reproduced: CDC structure+logic + operator cargo run (build ✓ / test ✓ 17+2 / clippy pedantic -D warnings ✓ / fmt --check ✓). slice02 CLOSED | gated 2026-07-01 |
 | B-3 | slice03 (message classification) closed | ptr: slice03 cdc-verification | correctness | arc-plan | done | reproduced: CDC structure/logic + operator cargo run (build ✓ / test ✓ 22+2 / clippy pedantic -D warnings ✓ / fmt ✓). slice03 CLOSED | gated 2026-07-01 |
 | B-4 | slice04 (Desktop normalizer) closed | ptr: slice04 cdc-verification | correctness | arc-plan | open | attested: CC 8/8; CDC reproduced structure/logic (`slice04-desktop-normalizer/cdc-verification.md`); cargo exit-codes pending operator. **CDC finding: MSRV inaccurate (let-chain needs ≥1.88, manifest says 1.85) — see v1.9** | → done when cargo gates reproduce |
-| B-5 | slice05 (identity/dedup/merge) closed | ptr: slice05 cdc-verification | correctness | arc-plan | open | | attested |
+| B-5 | slice05 (identity/dedup/merge) closed | ptr: slice05 cdc-verification | correctness | arc-plan | open | attested: CC 8/8; CDC reproduced structure/logic (`slice05-identity-dedup-merge/cdc-verification.md`); cargo exit-codes pending operator | → done when cargo gates reproduce |
 | B-6 | slice06 (non-message elements) closed | ptr: slice06 cdc-verification | correctness | arc-plan | open | | attested |
 | B-7 | **Compose:** a real Code record AND a real Desktop message both normalize to the same `NormalizedMessage` type end-to-end | arc-scale demo: normalize sample records from each source | serious | arc-plan | open | | reproduce at arc scale |
 | B-8 | **Compose:** provenance sparse-union is faithful per source (Code fills model/cwd/version; Desktop fills account; each leaves the other's fields `None`) | arc-scale demo: inspect normalized provenance from each source | serious | arc-plan | open | | reproduce at arc scale |
@@ -69,6 +69,21 @@ cap. Slice closes bubble up here (Part IV); the arc closes with its own
 `closing-report.md` + composition check + independent gate (Part V).
 
 ## Version History
+
+### v1.10 — 2026-07-02
+**slice05 (identity + dedup + monotonic merge) proposed-closed.** CC implemented (8/8
+attested; `corpus.rs` — `MessageKey` + a one-rule `Corpus` merge from which idempotent /
+newer-wins / monotonic / union all follow); CDC reproduced structure/logic
+(`slice05-identity-dedup-merge/cdc-verification.md`); cargo exit-code rows pending operator.
+B-5 attested-pending-CI. **Deferred session-assembler question RESOLVED — no unification**
+(merge is per-`MessageKey`, not a third session-assembly consumer; the `fs_index` "extract
+only on a real third use" discipline pays off). Uncertainties acceptable: tiebreak
+order-dependence (theoretical, documented), unordered `Corpus` (arc03 concern).
+**MSRV is now an arc-close blocker:** task #16 (workspace needs ≥1.88 from slice04's
+let-chain vs declared `1.85`) must land **before** the arc close — the composition demo
+(B-7…B-11) is reproduced-at-arc-scale and must actually run on the declared toolchain.
+arc02 at **5/6**; slice06 (Projects/Memories) remains. Surfaced by: slice05 closing-report +
+CDC verification.
 
 ### v1.9 — 2026-07-02
 **slice04 (Desktop normalizer) proposed-closed.** CC implemented (8/8 attested; `desktop.rs`

@@ -5,6 +5,7 @@ use std::fmt;
 use jiff::Timestamp;
 
 use crate::block::Block;
+use crate::corpus::MessageKey;
 use crate::ids::MessageId;
 use crate::provenance::Provenance;
 use crate::raw_ref::RawRef;
@@ -120,6 +121,14 @@ impl NormalizedMessage {
     #[must_use]
     pub fn id(&self) -> &MessageId {
         &self.id
+    }
+
+    /// The cross-source identity [`MessageKey`] for this message — `(source,
+    /// id)`. Two messages with the same uuid but different sources have
+    /// different keys, so merge never conflates them.
+    #[must_use]
+    pub fn key(&self) -> MessageKey {
+        MessageKey::new(self.source(), self.id.clone())
     }
 
     /// Which store the message was normalized from (derived from the raw ref).

@@ -31,6 +31,8 @@
 //! - [`Thread`] — source-agnostic threading; null-root (Code) and sentinel-root
 //!   (Desktop) both collapse to one root shape.
 //! - [`RawRef`] — a mandatory, non-lossy pointer back to the bedrock record.
+//! - [`Corpus`] + [`MessageKey`] — the cross-source identity and the monotonic
+//!   merge that reconciles both sources into one deduplicated set.
 //!
 //! # Invariants
 //!
@@ -51,6 +53,7 @@
 mod block;
 mod code;
 mod content;
+mod corpus;
 mod desktop;
 mod error;
 mod ids;
@@ -64,6 +67,7 @@ pub use block::Block;
 pub use code::{
     CodeContext, CodeOutcome, CodeSidecar, collect_compaction_bridges, normalize_code_record,
 };
+pub use corpus::{Corpus, MessageKey};
 pub use desktop::{SENTINEL_ROOT, normalize_desktop_conversation};
 pub use error::NormalizeError;
 pub use ids::{AccountId, BranchId, IdError, Locator, MachineId, MessageId, ModelId, SessionId};
