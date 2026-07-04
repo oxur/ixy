@@ -33,6 +33,9 @@
 //! - [`RawRef`] — a mandatory, non-lossy pointer back to the bedrock record.
 //! - [`Corpus`] + [`MessageKey`] — the cross-source identity and the monotonic
 //!   merge that reconciles both sources into one deduplicated set.
+//! - [`Project`], [`Memory`], [`SessionMeta`] — the non-message corpus entities
+//!   (surrounding context), each with its own [`RawRef`] and content-redacting
+//!   `Debug`.
 //!
 //! # Invariants
 //!
@@ -55,6 +58,7 @@ mod code;
 mod content;
 mod corpus;
 mod desktop;
+mod entities;
 mod error;
 mod ids;
 mod message;
@@ -69,8 +73,14 @@ pub use code::{
 };
 pub use corpus::{Corpus, MessageKey};
 pub use desktop::{SENTINEL_ROOT, normalize_desktop_conversation};
+pub use entities::{
+    Memory, Project, ProjectDoc, SessionMeta, extract_memory, extract_project, extract_session_meta,
+};
 pub use error::NormalizeError;
-pub use ids::{AccountId, BranchId, IdError, Locator, MachineId, MessageId, ModelId, SessionId};
+pub use ids::{
+    AccountId, BranchId, DocId, IdError, Locator, MachineId, MessageId, ModelId, ProjectId,
+    SessionId,
+};
 pub use message::NormalizedMessage;
 pub use provenance::Provenance;
 pub use raw_ref::RawRef;

@@ -6,7 +6,9 @@ members = ["crates/ixy-core"]
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.85"
+# 1.88: let-chains (`if let … && …`) stabilized, used in the normalizers. Edition
+# stays 2024. (task #16 — landed with arc02/slice06.)
+rust-version = "1.88"
 license = "Apache-2.0 OR MIT"
 repository = "https://github.com/oxur/ixy"
 authors = ["Duncan McGreggor"]

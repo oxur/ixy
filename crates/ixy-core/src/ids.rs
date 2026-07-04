@@ -108,6 +108,16 @@ string_newtype! {
     Locator
 }
 
+string_newtype! {
+    /// Identifier of a Desktop Project (`projects/*.json` `uuid`).
+    ProjectId
+}
+
+string_newtype! {
+    /// Identifier of a document attached to a Project (`docs[].uuid`).
+    DocId
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
