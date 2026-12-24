@@ -6,9 +6,9 @@
 //! everything downstream (classification, analysis, storage, indexing) build on
 //! **one** record shape instead of two source schemas.
 //!
-//! The model is designed against the arc01 discovery synthesis
-//! (`docs/design-v0.1.0/arc01-discovery/corpus-map.md`). Alongside the record
-//! types it carries both source normalizers: the **Code normalizer**
+//! The model follows the discovery synthesis on the `planning` branch
+//! (`project01-mvp/arc01-discovery/slice03-corpus-map/artifacts/corpus-map.md`).
+//! Alongside the record types it carries both source normalizers: the **Code normalizer**
 //! ([`normalize_code_record`]) — a raw Claude Code JSONL record → a
 //! [`NormalizedMessage`] or a classified [`CodeSidecar`] — and the **Desktop
 //! normalizer** ([`normalize_desktop_conversation`]) — a Claude Desktop export

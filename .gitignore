@@ -1,4 +1,5 @@
 # Workbench and local tools
+/.worktrees/
 /workbench
 /.claude
 /bin
@@ -30,7 +31,7 @@ Cargo.lock
 *.db-wal
 /artifacts/
 
-# Raw corpus / personal exports — NEVER commit (see CLAUDE.md trust/hygiene boundary)
+# Raw corpus / personal exports — NEVER commit (see AGENTS.md, Corpus access and privacy)
 /conversations.json
 /memories.json
 /users.json
